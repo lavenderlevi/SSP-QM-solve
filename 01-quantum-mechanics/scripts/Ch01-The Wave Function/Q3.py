@@ -6,8 +6,8 @@ from scipy.fft import fft, fftfreq
 
 x = sp.symbols("x", real=True)
 a, A, hbar = sp.symbols("a A hbar", positive=True)
-psi_L = A * (1 + x / a)  # nhanh trai -a <= x <= 0
-psi_R = A * (1 - x / a)  # nhanh phai 0 <= x <= a
+psi_L = A * (1 + x / a)  # Left branch: -a <= x <= 0
+psi_R = A * (1 - x / a)  # Right branch: 0 <= x <= a
 norm_eq = sp.Eq(sp.integrate(psi_L**2, (x, -a, 0)) + sp.integrate(psi_R**2, (x, 0, a)), 1)
 A_exact = sp.solve(norm_eq, A)[0]
 psi_L_exact = psi_L.subs(A, A_exact)
@@ -31,9 +31,10 @@ print(f"sigma_x = {sigma_x}")
 print(f"exp_p = {exp_p}")
 print("-" * 80)
 # ---------
-p2_naive = -(hbar**2) * sp.integrate(
-    psi_L_exact * sp.diff(psi_L_exact, x, 2), (x, -a, 0)
-) + sp.integrate(psi_R_exact * sp.diff(psi_R_exact, x, 2), (x, 0, a))
+p2_naive = -(hbar**2) * (
+    sp.integrate(psi_L_exact * sp.diff(psi_L_exact, x, 2), (x, -a, 0))
+    + sp.integrate(psi_R_exact * sp.diff(psi_R_exact, x, 2), (x, 0, a))
+)
 print(sp.simplify(p2_naive))
 p2_ibp = sp.simplify(
     hbar**2
@@ -70,14 +71,21 @@ p2_exact_num = 3.0 * hbar_val**2 / a_val**2
 
 def smoothed_p2(eps: float) -> tuple[float, float]:
     """Smooth |x| ≈ sqrt(x^2 + eps^2) with Psi_eps(±a) = 0; verify -hbar^2 int Psi_eps Psi_eps'' dx -> 3*hbar^2/a^2."""
-    g = lambda x: np.sqrt(a_val**2 + eps**2) - np.sqrt(x**2 + eps**2)
-    g_pp = lambda x: -(eps**2) / (x**2 + eps**2) ** 1.5
 
-    norm_sq, _ = integrate.quad(lambda x: g(x) ** 2, -a_val, a_val, epsabs=1e-12, epsrel=1e-12)
+    def g(x: float) -> float:
+        return float(np.sqrt(a_val**2 + eps**2) - np.sqrt(x**2 + eps**2))
+
+    def g_pp(x: float) -> float:
+        return float(-(eps**2) / (x**2 + eps**2) ** 1.5)
+
+    norm_sq, _ = integrate.quad(
+        lambda x: g(x) ** 2, -a_val, a_val, points=[0.0], epsabs=1e-12, epsrel=1e-12
+    )
     C_sq = 1.0 / norm_sq
 
     # Split around the sharp peak [-5*eps, 5*eps] so adaptive quadrature never misses the delta spike
-    integrand = lambda x: -(hbar_val**2) * C_sq * g(x) * g_pp(x)
+    def integrand(x: float) -> float:
+        return -(hbar_val**2) * C_sq * g(x) * g_pp(x)
     delta_cut = min(5.0 * eps, 0.5 * a_val)
     p2_core, _ = integrate.quad(integrand, -delta_cut, delta_cut, epsabs=1e-12, epsrel=1e-12)
     p2_wing_L, _ = integrate.quad(integrand, -a_val, -delta_cut, epsabs=1e-12, epsrel=1e-12)
@@ -122,7 +130,7 @@ sig_x_num = a_val / np.sqrt(10.0)
 axes[0].plot(x_plot, psi_plot, color="#2563eb", lw=2.5, label=r"$\Psi(x,0) = A(1-|x|/a)$")
 axes[0].plot(x_plot, psi_plot**2, color="#dc2626", lw=2.0, ls="--", label=r"$|\Psi(x,0)|^2$")
 axes[0].axvspan(
-    -sig_x_num, sig_x_num, color="#93c5fd", alpha=0.20, label=r"$[-\sigma_x, +\sigma_x$"
+    -sig_x_num, sig_x_num, color="#93c5fd", alpha=0.20, label=r"$[-\sigma_x, +\sigma_x]$"
 )
 axes[0].annotate(
     "Kink at $x=0$: \n$\\Psi(0) = A\\neq 0$",
@@ -138,9 +146,9 @@ axes[0].set_ylabel("Amplitude / Density")
 axes[0].legend(fontsize=8.3, loc="upper left")
 # -----------figure 3b: smoothed second derivative Psi_eps '' (x) forming -2A/a *delta (x) spike
 x_kink = np.linspace(-0.6 * a_val, 0.6 * a_val, 800)
-for eps_show, col in zip([0.15, 0.06, 0.025], ["#f59e0b", "#ea580c", "#b91c1c"]):
+for eps_show, col in zip([0.15, 0.06, 0.025], ["#f59e0b", "#ea580c", "#b91c1c"], strict=True):
     norm_s, _ = integrate.quad(
-        lambda u: (np.sqrt(a_val**2 + eps_show**2) - np.sqrt(u**2 + eps_show**2)) ** 2,
+        lambda u, eps=eps_show: (np.sqrt(a_val**2 + eps**2) - np.sqrt(u**2 + eps**2)) ** 2,
         -a_val,
         a_val,
     )
